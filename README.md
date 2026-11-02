@@ -4,9 +4,11 @@ bult is a small platform as a service, like a mini Heroku. You give it a public 
 
 I built it as a course project to understand how a deployment platform works inside, so everything runs on one laptop: the control plane in Docker Compose and three Ubuntu virtual machines that play the role of servers.
 
-![Architecture](docs/report/figures/architecture.png)
+![How bult works: deploys, heartbeats and user traffic](docs/images/architecture.gif)
 
 ## What it can do
+
+![A deployed app and what bult can do with it](docs/images/product.webp)
 
 - Deploy an app from Git with a preset (FastAPI, Express or a static site), redeploy with blue-green switching, roll back and cancel a deploy.
 - Run several replicas of an app on different nodes and balance traffic between them with nginx (`least_conn` by default).
@@ -14,6 +16,20 @@ I built it as a course project to understand how a deployment platform works ins
 - Route a path of one app to another app, for example `/api` of a frontend to a backend, so they share one origin.
 - Repair itself: dead or hung replicas are replaced, crash loops are stopped with the exit code and last log lines, and replicas of a dead node are moved to other nodes.
 - Keep deploys alive across a restart of the control plane, because PostgreSQL works as the deploy queue.
+
+## Inside
+
+A deploy is a saga: each step is a small local action, and switching the nginx route is the point of no return. Before it, a failure undoes the new replicas, and after it, the old replicas are only cleaned up.
+
+![Deploy flow](docs/images/saga.webp)
+
+The agents only report what they see, and the control plane decides what to restart and where. When a node goes down, it is out of the load balancer in about 20 seconds, and its replicas move to other nodes after it has been silent for 60.
+
+![Self-healing](docs/images/heal.webp)
+
+I compared round-robin and `least_conn` under load. The median is the same, but `least_conn` cuts p95 and p99 by about a third, and with one slow replica it gives 38% more throughput, so it is the default.
+
+![Load balancing benchmark](docs/images/bench.webp)
 
 ## Repository
 
