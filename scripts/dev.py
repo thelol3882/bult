@@ -75,8 +75,8 @@ def host_goarch() -> str:
 
 NODES = os.environ.get("BULT_NODES", "bult-node-1 bult-node-2 bult-builder").split()
 BUILDER_NODE = os.environ.get("BULT_BUILDER_NODE", "bult-builder")
-# The VMs a demo needs: the builder and the runner(s) configured in control-plane/compose.yaml.
-DEMO_NODES = os.environ.get("BULT_DEMO_NODES", "bult-node-1 bult-builder").split()
+# The VMs a demo starts and stops: every node by default (runners join by heartbeat).
+DEMO_NODES = os.environ.get("BULT_DEMO_NODES", " ".join(NODES)).split()
 # Volumes `demo-down --wipe` removes: platform state only (registry images and Go caches stay).
 STATE_VOLUMES = ("bult_postgres-data", "bult_ingress-routes")
 REGISTRY = os.environ.get("BULT_REGISTRY", "192.168.252.1:5050")
