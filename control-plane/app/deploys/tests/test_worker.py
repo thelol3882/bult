@@ -9,7 +9,7 @@ import pytest
 from app.agents.client import DeployResult
 from app.apps.services.facade import AppsFacade
 from app.deploys.repositories.deploys import Deploy
-from app.deploys.services.reconcile import fail_deploys_without_replica
+from app.deploys.services.reconcile import reapply_routes_at_startup
 from app.deploys.uow import InMemoryDeploysUoW
 from app.nodes.services.facade import NodesFacade
 from tests.fakes import (
@@ -333,48 +333,24 @@ def test_concurrency_is_bounded(
     assert asyncio.run(scenario()) == (2, 0)
 
 
-def test_startup_check_fails_running_deploy_without_replica_and_drops_its_route(
+def test_startup_check_keeps_a_running_deploy_whose_container_is_gone_and_its_route(
     deploys_uow: InMemoryDeploysUoW, agents: FakeAgentClients, routes: FakeRoutes
 ):
-    async def scenario() -> list[str]:
+    async def scenario() -> None:
         await add_running_deploy(deploys_uow, "d-blog", "blog", [("node-a", 30001)])
         await add_running_deploy(deploys_uow, "d-shop", "shop", [("node-a", 30002)])
-        agents.seed_replica("d-shop-r0", "shop", port=30002)  # blog's replica is gone
-        return await fail_deploys_without_replica(
-            agents,
+        agents.seed_replica("d-shop-r0", "shop", port=30002)  # blog's container is gone
+        await reapply_routes_at_startup(
             lambda: deploys_uow,
             routes,
             cast(NodesFacade, agents.nodes),
             cast(AppsFacade, FakeApps()),
         )
 
-    failed = asyncio.run(scenario())
+    asyncio.run(scenario())
 
-    assert failed == ["d-blog"]
-    blog = asyncio.run(deploys_uow.deploys.get("d-blog"))
-    shop = asyncio.run(deploys_uow.deploys.get("d-shop"))
-    assert blog is not None and blog.status == "failed"
-    assert blog.error == "replica is gone"
-    assert shop is not None and shop.status == "running"
-    assert routes.applied[-1] == [one_route("shop", "10.0.0.5", 30002)]
-
-
-def test_startup_check_leaves_deploys_of_an_unreachable_node_alone(
-    deploys_uow: InMemoryDeploysUoW, agents: FakeAgentClients, routes: FakeRoutes
-):
-    agents.list_error = rpc_error(__import__("grpc").StatusCode.UNAVAILABLE)
-
-    async def scenario() -> list[str]:
-        await add_running_deploy(deploys_uow, "d-blog", "blog", [("node-a", 30001)])
-        return await fail_deploys_without_replica(
-            agents,
-            lambda: deploys_uow,
-            routes,
-            cast(NodesFacade, agents.nodes),
-            cast(AppsFacade, FakeApps()),
-        )
-
-    assert asyncio.run(scenario()) == []
     blog = asyncio.run(deploys_uow.deploys.get("d-blog"))
     assert blog is not None and blog.status == "running"
-    assert routes.applied[-1] == [one_route("blog", "10.0.0.5", 30001)]
+    [row] = asyncio.run(deploys_uow.replicas.list_running(["d-blog"]))
+    assert row.state == "running"  # the heartbeat marks it dead, the reconciler restores it
+    assert {r.name for r in routes.applied[-1]} == {"blog", "shop"}

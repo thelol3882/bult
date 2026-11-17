@@ -7,7 +7,7 @@ from app.apps.services.facade import AppsFacade
 from app.core.config import Settings
 from app.deploys.services.deploys import DeployService
 from app.deploys.services.reconcile import (
-    fail_deploys_without_replica,
+    reapply_routes_at_startup,
     remove_orphan_replicas,
 )
 from app.deploys.uow import InMemoryDeploysUoW
@@ -121,52 +121,28 @@ def test_an_app_whose_replicas_are_all_on_unhealthy_nodes_leaves_the_routes(
 # startup check
 
 
-def test_startup_check_keeps_a_deploy_with_one_replica_left_and_removes_the_gone_row(
+def test_startup_check_leaves_rows_of_gone_containers_to_the_health_monitor(
     deploys_uow: InMemoryDeploysUoW,
-    agents: FakeAgentClients,
     routes: FakeRoutes,
     nodes: FakeNodes,
 ):
-    nodes.add(*NODE_B)
-
-    async def scenario() -> list[str]:
+    async def scenario() -> None:
         await add_running_deploy(
-            deploys_uow, "d1", "blog", [("node-a", 30001), ("node-b", 30002)]
+            deploys_uow, "d1", "blog", [("node-a", 30001), ("node-a", 30002)]
         )
-        agents.seed_replica("d1-r1", "blog", node="node-b", port=30002)  # r0 vanished
-        return await fail_deploys_without_replica(
-            agents,
+        await reapply_routes_at_startup(
             lambda: deploys_uow,
             routes,
             cast(NodesFacade, nodes),
             cast(AppsFacade, FakeApps()),
         )
 
-    assert asyncio.run(scenario()) == []
+    asyncio.run(scenario())
     deploy = asyncio.run(deploys_uow.deploys.get("d1"))
     assert deploy is not None and deploy.status == "running"
-    assert [r.id for r in asyncio.run(deploys_uow.replicas.list_running(["d1"]))] == ["d1-r1"]
-    assert _ports(routes) == [30002]
-
-
-def test_startup_check_fails_a_deploy_when_every_replica_is_gone(
-    deploys_uow: InMemoryDeploysUoW,
-    agents: FakeAgentClients,
-    routes: FakeRoutes,
-    nodes: FakeNodes,
-):
-    async def scenario() -> list[str]:
-        await add_running_deploy(deploys_uow, "d1", "blog", [("node-a", 30001), ("node-a", 30002)])
-        return await fail_deploys_without_replica(
-            agents,
-            lambda: deploys_uow,
-            routes,
-            cast(NodesFacade, nodes),
-            cast(AppsFacade, FakeApps()),
-        )
-
-    assert asyncio.run(scenario()) == ["d1"]
-    assert routes.applied[-1] == []
+    rows = asyncio.run(deploys_uow.replicas.list_running(["d1"]))
+    assert [(r.id, r.state) for r in rows] == [("d1-r0", "running"), ("d1-r1", "running")]
+    assert _ports(routes) == [30001, 30002]
 
 
 def test_startup_check_puts_unhealthy_nodes_back_in_the_routes_for_now(
@@ -181,8 +157,7 @@ def test_startup_check_puts_unhealthy_nodes_back_in_the_routes_for_now(
     async def scenario() -> None:
         await add_running_deploy(deploys_uow, "d1", "blog", [("node-a", 30001)])
         agents.seed_replica("d1-r0", "blog", port=30001)
-        await fail_deploys_without_replica(
-            agents,
+        await reapply_routes_at_startup(
             lambda: deploys_uow,
             routes,
             cast(NodesFacade, nodes),

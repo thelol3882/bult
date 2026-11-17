@@ -34,7 +34,7 @@ from app.deploys.services.facade import DeploysFacade
 from app.deploys.services.health import HealthState, Observation, ReplicaHealthService
 from app.deploys.services.reconciler import Reconciler
 from app.deploys.services.reconcile import (
-    fail_deploys_without_replica,
+    reapply_routes_at_startup,
     remove_orphan_replicas,
 )
 from app.deploys.services.worker import DeployWorker
@@ -202,8 +202,9 @@ async def _store_usage(app: FastAPI, node: str, usage: Sequence[ReplicaUsage]) -
 async def _startup_check(app: FastAPI) -> None:
     """Reconcile the database with the nodes after a start.
 
-    Deploys marked running whose replica vanished (wiped node, restarted VM) become failed;
-    replicas whose deploy is not running (leftovers of a redeploy or stop) are removed.
+    The routes are re-applied; replicas whose deploy is not running (leftovers of a redeploy
+    or stop) are removed. Containers that vanished from a running deploy are restored by the
+    health monitor and the reconciler once the nodes report.
     """
     state = app.state
     apps = build_apps_facade(
@@ -212,8 +213,7 @@ async def _startup_check(app: FastAPI) -> None:
         events=state.event_bus.collector(),
     )
     try:
-        failed = await fail_deploys_without_replica(
-            state.agents,
+        await reapply_routes_at_startup(
             state.deploys_uow_factory,
             state.routes,
             state.nodes,
@@ -223,8 +223,6 @@ async def _startup_check(app: FastAPI) -> None:
     except Exception:
         logger.exception("startup check failed")
         return
-    if failed:
-        logger.warning("startup check: %d deploy(s) lost their replica", len(failed))
     if removed:
         logger.warning("startup check: removed %d orphan replica(s)", len(removed))
 

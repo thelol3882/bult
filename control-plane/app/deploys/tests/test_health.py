@@ -24,6 +24,7 @@ from app.deploys.services.health import (
     death_changes,
     to_view,
 )
+from app.deploys.services.reconcile import reapply_routes_at_startup
 from app.deploys.services.reconciler import Reconciler
 from app.deploys.services.routing import current_routes
 from app.deploys.services.scheduler import pick_victims
@@ -35,6 +36,7 @@ from tests.fakes import (
     FakeApps,
     FakeClock,
     FakeNodes,
+    FakeRoutes,
     add_running_deploy,
     rpc_error,
 )
@@ -412,6 +414,40 @@ def test_a_container_missing_from_a_complete_report_is_replaced(h: Harness):
         assert result.routes_changed
         row = await h.row()
         assert (row.state, row.reason) == ("exited", "container is gone")
+
+    run(scenario())
+
+
+def test_after_a_restart_containers_that_vanished_are_restored_not_retired(
+    h: Harness, routes: FakeRoutes
+):
+    """Every container is gone while the control plane was down: the startup check leaves
+    the rows alone, the first complete reports mark them dead, the reconciler refills the slots."""
+
+    async def scenario() -> None:
+        await h.deploy([("node-a", 30001), (NODE_B, 30002)])
+        for node in ("node-a", NODE_B):
+            h.agents.replicas[node].clear()
+
+        await reapply_routes_at_startup(
+            lambda: h.uow, routes, cast(NodesFacade, h.nodes), cast(AppsFacade, FakeApps())
+        )
+        assert [r.state for r in await h.uow.replicas.list_running(["d1"])] == ["running"] * 2
+
+        await h.beat("node-a", complete=True)
+        await h.beat(NODE_B, complete=True)
+        assert [r.reason for r in await h.uow.replicas.list_running(["d1"])] == [
+            "container is gone"
+        ] * 2
+
+        h.clock.advance(11)
+        await h.tick()
+
+        assert sorted(c["replica_id"] for c in h.agents.run_calls) == ["d1-r0", "d1-r1"]
+        rows = await h.uow.replicas.list_running(["d1"])
+        assert [r.state for r in rows] == ["running"] * 2
+        deploy = await h.uow.deploys.get("d1")
+        assert deploy is not None and deploy.status == "running"
 
     run(scenario())
 
