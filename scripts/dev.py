@@ -193,8 +193,11 @@ def node_put_file(node: str, path: str, content: str, mode: str = "600") -> None
         os.unlink(tmp.name)
 
 
-def running_nodes() -> list[str]:
-    """Nodes from NODES that Multipass reports as Running; warns about the rest."""
+def running_nodes(*, required: bool = True) -> list[str]:
+    """Nodes from NODES that Multipass reports as Running; warns about the rest.
+
+    Exits when none is running, unless required=False.
+    """
     out = run(["multipass", "list", "--format", "json"], capture=True)
     states = {vm["name"]: vm["state"] for vm in json.loads(out)["list"]}
     running = []
@@ -203,7 +206,7 @@ def running_nodes() -> list[str]:
             running.append(node)
         else:
             print(f"-- {node}: {states.get(node, 'not found')}, skipped")
-    if not running:
+    if not running and required:
         sys.exit("no running nodes — start them with: multipass start " + " ".join(NODES))
     return running
 
@@ -431,7 +434,7 @@ def cmd_demo_up(_: argparse.Namespace) -> None:
 
 def cmd_demo_down(args: argparse.Namespace) -> None:
     """Stop everything after a demo: app replicas, the host stack, node VMs (--wipe: forget all state)."""
-    for node in running_nodes():
+    for node in running_nodes(required=False):
         if node == BUILDER_NODE or not node_reachable(node):
             continue
         node_sh(node, "ids=$(docker ps -aq --filter label=bult.managed=true); "
