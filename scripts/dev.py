@@ -340,6 +340,15 @@ def cmd_agent_logs(args: argparse.Namespace) -> None:
     node_sh(args.node, f"journalctl -u bultd --no-pager -n {args.lines}", sudo=False)
 
 
+def cmd_kill_replica(args: argparse.Namespace) -> None:
+    """Kill one app replica on a node to show self-healing: the control plane replaces it."""
+    node_sh(args.node, (
+        "name=$(docker ps --filter label=bult.managed=true --format '{{.Names}}' | head -1); "
+        '[ -n "$name" ] || { echo "no running app replica on this node"; exit 1; }; '
+        'docker kill "$name" >/dev/null && echo "killed $name"'
+    ))
+
+
 def cmd_agent_clean(_: argparse.Namespace) -> None:
     """Remove agent build output."""
     shutil.rmtree(AGENT_DIR / "bin", ignore_errors=True)
@@ -526,6 +535,7 @@ COMMANDS = {
     "demo-up": cmd_demo_up,
     "demo-down": cmd_demo_down,
     "smoke": cmd_smoke,
+    "kill-replica": cmd_kill_replica,
     "lb": cmd_lb,
     "db-up": cmd_db_up,
     "migrate": cmd_migrate,
@@ -558,6 +568,8 @@ def main() -> None:
         if name == "lb":
             p.add_argument("algorithm", choices=LB_ALGORITHMS)
             p.add_argument("--timeout", type=float, default=90, help="seconds to wait (default 90)")
+        if name == "kill-replica":
+            p.add_argument("node", nargs="?", default="bult-node-1", help="default: bult-node-1")
         if name == "smoke":
             p.add_argument("smoke_args", nargs=argparse.REMAINDER, help="passed to smoke.py, e.g. --keep")
         if name == "cp-test":
