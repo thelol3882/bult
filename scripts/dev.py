@@ -342,11 +342,18 @@ def cmd_agent_logs(args: argparse.Namespace) -> None:
 
 def cmd_kill_replica(args: argparse.Namespace) -> None:
     """Kill one app replica on a node to show self-healing: the control plane replaces it."""
-    node_sh(args.node, (
+    script = (
         "name=$(docker ps --filter label=bult.managed=true --format '{{.Names}}' | head -1); "
-        '[ -n "$name" ] || { echo "no running app replica on this node"; exit 1; }; '
-        'docker kill "$name" >/dev/null && echo "killed $name"'
-    ))
+        '[ -n "$name" ] || { echo "no running app replica on this node" >&2; exit 1; }; '
+        'docker kill "$name" >/dev/null && echo "$name"'
+    )
+    # Not run() on purpose: the shell snippet would only clutter the screen in a demo.
+    result = subprocess.run(["multipass", "exec", args.node, "--", "sudo", "sh", "-c", script],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit(f"{args.node}: {result.stderr.strip() or 'kill failed'}")
+    name = result.stdout.strip()
+    print(f"{args.node}: killed {name} (replica {name.rsplit('-', 1)[-1]})")
 
 
 def cmd_traffic(args: argparse.Namespace) -> None:
