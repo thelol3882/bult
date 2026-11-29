@@ -349,6 +349,16 @@ def cmd_kill_replica(args: argparse.Namespace) -> None:
     ))
 
 
+def cmd_traffic(args: argparse.Namespace) -> None:
+    """Send traffic to an app in the background with hey, to fill the metrics charts."""
+    if not shutil.which("hey"):
+        sys.exit("hey is not installed (macOS: brew install hey)")
+    url = f"http://{args.app}.bult.localhost/"
+    subprocess.Popen(["hey", "-z", f"{args.seconds}s", "-c", str(args.clients), url],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    print(f"sending traffic to {url} for {args.seconds} s ({args.clients} clients) in the background")
+
+
 def cmd_routes(args: argparse.Namespace) -> None:
     """Show the nginx config the control plane generated (one app, or all of them)."""
     path = f"/routes/current/{args.app}.conf" if args.app else "/routes/current/*.conf"
@@ -543,6 +553,7 @@ COMMANDS = {
     "smoke": cmd_smoke,
     "kill-replica": cmd_kill_replica,
     "routes": cmd_routes,
+    "traffic": cmd_traffic,
     "lb": cmd_lb,
     "db-up": cmd_db_up,
     "migrate": cmd_migrate,
@@ -575,6 +586,10 @@ def main() -> None:
         if name == "lb":
             p.add_argument("algorithm", choices=LB_ALGORITHMS)
             p.add_argument("--timeout", type=float, default=90, help="seconds to wait (default 90)")
+        if name == "traffic":
+            p.add_argument("app", help="app name, e.g. hello")
+            p.add_argument("seconds", nargs="?", type=int, default=60, help="default 60")
+            p.add_argument("-c", "--clients", type=int, default=20, help="parallel clients (default 20)")
         if name == "routes":
             p.add_argument("app", nargs="?", help="app name; all apps when omitted")
         if name == "kill-replica":
