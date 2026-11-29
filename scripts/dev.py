@@ -349,6 +349,12 @@ def cmd_kill_replica(args: argparse.Namespace) -> None:
     ))
 
 
+def cmd_routes(args: argparse.Namespace) -> None:
+    """Show the nginx config the control plane generated (one app, or all of them)."""
+    path = f"/routes/current/{args.app}.conf" if args.app else "/routes/current/*.conf"
+    run(["docker", "compose", "exec", "-T", "ingress", "sh", "-c", f"cat {path}"], cwd=ROOT)
+
+
 def cmd_agent_clean(_: argparse.Namespace) -> None:
     """Remove agent build output."""
     shutil.rmtree(AGENT_DIR / "bin", ignore_errors=True)
@@ -536,6 +542,7 @@ COMMANDS = {
     "demo-down": cmd_demo_down,
     "smoke": cmd_smoke,
     "kill-replica": cmd_kill_replica,
+    "routes": cmd_routes,
     "lb": cmd_lb,
     "db-up": cmd_db_up,
     "migrate": cmd_migrate,
@@ -568,6 +575,8 @@ def main() -> None:
         if name == "lb":
             p.add_argument("algorithm", choices=LB_ALGORITHMS)
             p.add_argument("--timeout", type=float, default=90, help="seconds to wait (default 90)")
+        if name == "routes":
+            p.add_argument("app", nargs="?", help="app name; all apps when omitted")
         if name == "kill-replica":
             p.add_argument("node", nargs="?", default="bult-node-1", help="default: bult-node-1")
         if name == "smoke":
