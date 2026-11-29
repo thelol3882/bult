@@ -24,7 +24,8 @@ export function useDeployPolling(name: string, id: string | null) {
         return error !== undefined && normalizeError(error).status === 404 ? 0 : POLL_MS;
     });
 
-    const query = useGetDeployQuery(args, { pollingInterval, skipPollingIfUnfocused: true });
+    // Keeps polling when the window is not focused: the page is often watched next to a terminal.
+    const query = useGetDeployQuery(args, { pollingInterval, refetchOnFocus: true });
 
     // A deploy that just finished changed its neighbours too (a redeploy supersedes the old one).
     const dispatch = useAppDispatch();
