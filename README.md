@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+  <img src="docs/images/banner-light.svg" width="100%" alt="bult (бұлт, boolt): Kazakh for cloud">
+</picture>
+
 # bult
 
 bult is a small platform as a service, like a mini Heroku. You give it a public Git repository and a preset, and it builds an image, runs the app as one or more replicas on several nodes, and puts it behind a load balancer at `http://<app>.bult.localhost`.
